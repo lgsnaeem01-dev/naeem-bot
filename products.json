@@ -1,0 +1,32 @@
+[
+  {
+    "id": "P1",
+    "name": "Haier 1.5 Ton Inverter AC (SAMPLE)",
+    "details": "Energy saving inverter AC, 1 saal warranty.",
+    "cash": 185000,
+    "plans": [
+      { "advance": 40000, "months": 6, "monthly": 27000 },
+      { "advance": 40000, "months": 12, "monthly": 15500 }
+    ]
+  },
+  {
+    "id": "P2",
+    "name": "Dawlance Refrigerator 14 cft (SAMPLE)",
+    "details": "Frost free, 10 saal compressor warranty.",
+    "cash": 140000,
+    "plans": [
+      { "advance": 30000, "months": 6, "monthly": 21000 },
+      { "advance": 30000, "months": 12, "monthly": 11800 }
+    ]
+  },
+  {
+    "id": "P3",
+    "name": "Samsung 43 inch Smart LED (SAMPLE)",
+    "details": "Full HD smart LED, 1 saal warranty.",
+    "cash": 95000,
+    "plans": [
+      { "advance": 20000, "months": 6, "monthly": 14000 },
+      { "advance": 20000, "months": 12, "monthly": 7800 }
+    ]
+  }
+]
