@@ -1,19 +1,25 @@
-const products = require("../products.json");
-
 const COMPANY = "Naeem Electronics Pvt Ltd";
 const GRAPH_URL = `https://graph.facebook.com/v21.0/${process.env.PHONE_NUMBER_ID}/messages`;
-const SESSION_MS = 6 * 60 * 60 * 1000; // 6 ghante baad customer ko dobara welcome milega
+const SESSION_MS = 5 * 60 * 1000; // 5 minute khamoshi ke baad session khatam, dobara welcome milega
+const CACHE_MS = 60 * 1000; // Sheet ka data 1 minute tak yaad rakha jata hai
 
 const rs = (n) => "Rs. " + Number(n).toLocaleString("en-PK");
 const withHint = (hint, text) => (hint ? hint + "\n\n" : "") + text;
 
 const NAV_MAIN = "\n\n⬅️ Pichle menu ke liye *B* press karein.";
 const NAV_PRODUCT = "\n\n⬅️ Products ki list ke liye *B*\n📋 Main menu ke liye *M*";
+const NO_PRODUCTS = "Abhi koi product available nahi hai.";
+
+// Products Google Sheet se aate hain
+let products = [];
+let cache = { at: 0, ok: false };
 
 const plansText = (p) =>
-  p.plans.map((pl) => `• ${rs(pl.advance)} advance + ${pl.months} mahine x ${rs(pl.monthly)}`).join("\n");
+  p.plans.length
+    ? p.plans.map((pl) => `• ${rs(pl.advance)} advance + ${pl.months} mahine x ${rs(pl.monthly)}`).join("\n")
+    : "Is product ka installment plan abhi available nahi.";
 
-// ---------- Screens (har screen ka text aur uski state) ----------
+// ---------- Screens ----------
 const screens = {
   welcome: () => ({
     state: "welcome",
@@ -30,10 +36,12 @@ const screens = {
     state: "products",
     text: withHint(
       hint,
-      "📦 *Products*\n\n" +
-        products.map((p) => `${p.id} - ${p.name}`).join("\n") +
-        "\n\nTafseel ke liye product code likhein (jaise *P1*)." +
-        NAV_MAIN
+      products.length
+        ? "📦 *Products*\n\n" +
+            products.map((p) => `${p.id} - ${p.name}`).join("\n") +
+            "\n\nTafseel ke liye product code likhein (jaise *" + products[0].id + "*)." +
+            NAV_MAIN
+        : NO_PRODUCTS + NAV_MAIN
     ),
   }),
   product: (p, hint) => ({
@@ -47,16 +55,20 @@ const screens = {
     state: "cash",
     text: withHint(
       hint,
-      "💵 *Cash Prices*\n\n" + products.map((p) => `${p.id} - ${p.name}: ${rs(p.cash)}`).join("\n") + NAV_MAIN
+      products.length
+        ? "💵 *Cash Prices*\n\n" + products.map((p) => `${p.id} - ${p.name}: ${rs(p.cash)}`).join("\n") + NAV_MAIN
+        : NO_PRODUCTS + NAV_MAIN
     ),
   }),
   plans: (hint) => ({
     state: "plans",
     text: withHint(
       hint,
-      "🗓️ *Installment Plans*\n\n" +
-        products.map((p) => `*${p.id} - ${p.name}*\n${plansText(p)}`).join("\n\n") +
-        NAV_MAIN
+      products.length
+        ? "🗓️ *Installment Plans*\n\n" +
+            products.map((p) => `*${p.id} - ${p.name}*\n${plansText(p)}`).join("\n\n") +
+            NAV_MAIN
+        : NO_PRODUCTS + NAV_MAIN
     ),
   }),
   complaint: (hint) => ({
@@ -82,6 +94,19 @@ async function sheetCall(payload) {
   });
   if (!r.ok) throw new Error("Sheet HTTP " + r.status);
   return r.json();
+}
+
+async function loadProducts() {
+  if (cache.ok && Date.now() - cache.at < CACHE_MS) return;
+  try {
+    const d = await sheetCall({ action: "getProducts" });
+    if (Array.isArray(d.products)) {
+      products = d.products;
+      cache = { at: Date.now(), ok: true };
+    }
+  } catch (e) {
+    console.error("loadProducts error:", e); // purani list (agar thi) istemal hoti rahegi
+  }
 }
 
 async function getState(from) {
@@ -117,23 +142,20 @@ async function route(text, state, from) {
   const raw = text.trim();
   const t = raw.toLowerCase();
 
-  // M hamesha main menu kholta hai
+  // Session khatam ya naya customer: koi bhi message (M samet) welcome se shuru hota hai
+  if (state === "none") return screens.welcome();
+
   if (t === "m" || t === "menu") return screens.main();
+  if (state === "welcome") return screens.welcome();
 
-  // Welcome ke baad sirf M se aage barhte hain
-  if (state === "none" || state === "welcome") return screens.welcome();
-
-  // B = pichla menu
   if (t === "b") {
     if (state.startsWith("product:")) return screens.products();
     return screens.main();
   }
 
-  // Product code (P1, P2...) kisi bhi menu se
   const prod = products.find((p) => p.id.toLowerCase() === t);
   if (prod) return screens.product(prod);
 
-  // Complaint: "C Naam, Product, Masla"
   if (/^c\s+/.test(t)) {
     const parts = raw.slice(1).split(",").map((s) => s.trim());
     if (parts.length < 3 || parts.some((s) => !s)) return screens.complaint("Complaint ka format theek nahi.");
@@ -153,7 +175,6 @@ async function route(text, state, from) {
     };
   }
 
-  // Menu ke hisab se jawab
   if (state === "main") {
     if (t === "1") return screens.products();
     if (t === "2") return screens.cash();
@@ -197,7 +218,7 @@ module.exports = async (req, res) => {
       if (msg) {
         const from = msg.from;
         const text = msg.type === "text" ? msg.text.body : "";
-        const state = await getState(from);
+        const [state] = await Promise.all([getState(from), loadProducts()]);
         const screen = await route(text, state, from);
         await sendText(from, screen.text);
         await setState(from, screen.state);
