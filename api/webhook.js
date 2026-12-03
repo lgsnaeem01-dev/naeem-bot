@@ -154,7 +154,11 @@ async function loadData() {
 async function getState(from) {
   try {
     const d = await sheetCall({ action: "getState", phone: from });
-    if (d.state && d.updated && Date.now() - Number(d.updated) < SESSION_MS) return d.state;
+    if (d.state) {
+      // Apps Script apni ghari se "age" (kitni der pehle) bata deta hai; na mile tu "updated" se hisab
+      const age = d.age != null ? Number(d.age) : Date.now() - Number(d.updated);
+      if (age < SESSION_MS) return d.state; // NaN ya purani state -> session khatam
+    }
   } catch (e) {
     console.error("getState error:", e);
   }
