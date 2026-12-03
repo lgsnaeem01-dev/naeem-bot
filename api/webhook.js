@@ -14,7 +14,12 @@ const BAD = "Maaf kijiye, yeh option sahi nahi.";
 // ---------- Rates (Google Sheet ke "Rates" tab se) ----------
 // catalog = [{ name: "Haier", cats: [{ name: "LED TV", items: [ {model, price, first, monthly, cash, date} ] }] }]
 let catalog = [];
+let jobs = []; // Career / jobs (Google Sheet ke "Jobs" tab se)
 let cache = { at: 0, ok: false };
+
+const isOpen = (j) => j.title && String(j.status || "").trim().toLowerCase() !== "closed";
+const clip = (str, n) => (str && str.length > n ? str.slice(0, n - 3) + "..." : str);
+const getJob = (i) => jobs[i];
 
 function buildCatalog(rows) {
   const brands = [];
@@ -43,7 +48,7 @@ const screens = {
     state: "main",
     text: withHint(
       hint,
-      "📋 *Main Menu*\n\n1️⃣ Products aur Installment rates\n2️⃣ Complaint darj karein\n\nApna option number likh kar bhejein."
+      "📋 *Main Menu*\n\n1️⃣ Products aur Installment rates\n2️⃣ Complaint darj karein\n3️⃣ Career (Jobs)\n\nApna option number likh kar bhejein."
     ),
   }),
   brands: (hint) => ({
@@ -87,6 +92,28 @@ const screens = {
     if (it.date) t += `\n\n📅 Rates ${it.date} ke mutabiq hain.`;
     return { state: `model:${b}:${c}:${m}`, text: withHint(hint, t + NAV_BOTH) };
   },
+  jobs: (hint) => ({
+    state: "jobs",
+    text: withHint(
+      hint,
+      jobs.length
+        ? "💼 *Career - Open Jobs*\n\n" +
+            jobs.map((j, i) => `${i + 1}. ${j.title}${j.location ? " - " + j.location : ""}`).join("\n") +
+            "\n\nTafseel ke liye job ka number likhein." +
+            NAV_MAIN
+        : "Abhi koi job opening available nahi hai. Baad mein dobara check karein." + NAV_MAIN
+    ),
+  }),
+  job: (i, hint) => {
+    const j = getJob(i);
+    let t = `💼 *${j.title}*\n`;
+    if (j.location) t += `\n📍 Location: ${j.location}`;
+    if (j.type) t += `\n🕒 Job type: ${j.type}`;
+    if (j.salary) t += `\n💰 Salary: ${j.salary}`;
+    if (j.details) t += `\n\n📝 *Tafseel*\n${clip(j.details, 2200)}`;
+    if (j.apply) t += `\n\n📩 *Apply kaise karein*\n${clip(j.apply, 600)}`;
+    return { state: `job:${i}`, text: withHint(hint, t + NAV_BOTH) };
+  },
   complaint: (hint) => ({
     state: "complaint",
     text: withHint(
@@ -110,16 +137,17 @@ async function sheetCall(payload) {
   return r.json();
 }
 
-async function loadRates() {
+async function loadData() {
   if (cache.ok && Date.now() - cache.at < CACHE_MS) return;
   try {
-    const d = await sheetCall({ action: "getRates" });
+    const d = await sheetCall({ action: "getData" });
     if (Array.isArray(d.rates)) {
       catalog = buildCatalog(d.rates);
+      jobs = Array.isArray(d.jobs) ? d.jobs.filter(isOpen) : [];
       cache = { at: Date.now(), ok: true };
     }
   } catch (e) {
-    console.error("loadRates error:", e); // purani list (agar thi) istemal hoti rahegi
+    console.error("loadData error:", e); // purana data (agar tha) istemal hota rahega
   }
 }
 
@@ -175,7 +203,7 @@ async function route(text, state, from) {
     if (kind === "cats") return screens.brands();
     if (kind === "models") return getBrand(b) && getBrand(b).cats.length > 1 ? screens.cats(b) : screens.brands();
     if (kind === "model") return getCat(b, c) ? screens.models(b, c) : screens.main();
-    if (kind === "brands") return screens.main();
+    if (kind === "job") return jobs[b] ? screens.jobs() : screens.main();
     return screens.main();
   }
 
@@ -204,6 +232,7 @@ async function route(text, state, from) {
   if (kind === "main") {
     if (t === "1") return screens.brands();
     if (t === "2") return screens.complaint();
+    if (t === "3") return screens.jobs();
     return screens.main(BAD);
   }
 
@@ -227,6 +256,16 @@ async function route(text, state, from) {
   if (kind === "model") {
     if (!getItem(b, c, m)) return screens.main(BAD);
     return screens.model(b, c, m, BAD);
+  }
+
+  if (kind === "jobs") {
+    if (getJob(n)) return screens.job(n);
+    return screens.jobs(BAD);
+  }
+
+  if (kind === "job") {
+    if (!getJob(b)) return screens.main(BAD);
+    return screens.job(b, BAD);
   }
 
   if (kind === "complaint") return screens.complaint(BAD);
@@ -258,7 +297,7 @@ module.exports = async (req, res) => {
       if (msg) {
         const from = msg.from;
         const text = msg.type === "text" ? msg.text.body : "";
-        const [state] = await Promise.all([getState(from), loadRates()]);
+        const [state] = await Promise.all([getState(from), loadData()]);
         const screen = await route(text, state, from);
         await sendText(from, screen.text);
         await setState(from, screen.state);
