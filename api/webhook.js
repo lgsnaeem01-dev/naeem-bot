@@ -7,17 +7,31 @@ const rs = (n) => "Rs. " + Number(n).toLocaleString("en-PK");
 const withHint = (hint, text) => (hint ? hint + "\n\n" : "") + text;
 
 const NAV_MAIN = "\n\n⬅️ Pichle menu ke liye *B* press karein.";
-const NAV_PRODUCT = "\n\n⬅️ Products ki list ke liye *B*\n📋 Main menu ke liye *M*";
-const NO_PRODUCTS = "Abhi koi product available nahi hai.";
+const NAV_BOTH = "\n\n⬅️ Pichle menu ke liye *B*\n📋 Main menu ke liye *M*";
+const NO_RATES = "Abhi koi rate available nahi hai.";
+const BAD = "Maaf kijiye, yeh option sahi nahi.";
 
-// Products Google Sheet se aate hain
-let products = [];
+// ---------- Rates (Google Sheet ke "Rates" tab se) ----------
+// catalog = [{ name: "Haier", cats: [{ name: "LED TV", items: [ {model, price, first, monthly, cash, date} ] }] }]
+let catalog = [];
 let cache = { at: 0, ok: false };
 
-const plansText = (p) =>
-  p.plans.length
-    ? p.plans.map((pl) => `• ${rs(pl.advance)} advance + ${pl.months} mahine x ${rs(pl.monthly)}`).join("\n")
-    : "Is product ka installment plan abhi available nahi.";
+function buildCatalog(rows) {
+  const brands = [];
+  for (const r of rows) {
+    if (!r.brand || !r.model || !(r.price > 0)) continue; // price 0 wali rows nahi dikhti
+    let b = brands.find((x) => x.name === r.brand);
+    if (!b) brands.push((b = { name: r.brand, cats: [] }));
+    let c = b.cats.find((x) => x.name === r.category);
+    if (!c) b.cats.push((c = { name: r.category || "Other", items: [] }));
+    c.items.push(r);
+  }
+  return brands;
+}
+
+const getBrand = (b) => catalog[b];
+const getCat = (b, c) => (catalog[b] ? catalog[b].cats[c] : undefined);
+const getItem = (b, c, m) => (getCat(b, c) ? getCat(b, c).items[m] : undefined);
 
 // ---------- Screens ----------
 const screens = {
@@ -29,48 +43,50 @@ const screens = {
     state: "main",
     text: withHint(
       hint,
-      "📋 *Main Menu*\n\n1️⃣ Products ki info\n2️⃣ Cash price\n3️⃣ Installment plans\n4️⃣ Complaint darj karein\n\nApna option number likh kar bhejein."
+      "📋 *Main Menu*\n\n1️⃣ Products aur Installment rates\n2️⃣ Complaint darj karein\n\nApna option number likh kar bhejein."
     ),
   }),
-  products: (hint) => ({
-    state: "products",
+  brands: (hint) => ({
+    state: "brands",
     text: withHint(
       hint,
-      products.length
-        ? "📦 *Products*\n\n" +
-            products.map((p) => `${p.id} - ${p.name}`).join("\n") +
-            "\n\nTafseel ke liye product code likhein (jaise *" + products[0].id + "*)." +
-            NAV_MAIN
-        : NO_PRODUCTS + NAV_MAIN
+      catalog.length
+        ? "🏷️ *Brand chunein*\n\n" + catalog.map((b, i) => `${i + 1}. ${b.name}`).join("\n") + "\n\nBrand ka number likhein." + NAV_MAIN
+        : NO_RATES + NAV_MAIN
     ),
   }),
-  product: (p, hint) => ({
-    state: "product:" + p.id,
+  cats: (b, hint) => ({
+    state: `cats:${b}`,
     text: withHint(
       hint,
-      `*${p.name}*\n${p.details}\n\n💵 Cash price: ${rs(p.cash)}\n\n🗓️ Installment plans:\n${plansText(p)}` + NAV_PRODUCT
+      `📂 *${getBrand(b).name}*\n\n` +
+        getBrand(b).cats.map((c, i) => `${i + 1}. ${c.name}`).join("\n") +
+        "\n\nCategory ka number likhein." +
+        NAV_BOTH
     ),
   }),
-  cash: (hint) => ({
-    state: "cash",
+  models: (b, c, hint) => ({
+    state: `models:${b}:${c}`,
     text: withHint(
       hint,
-      products.length
-        ? "💵 *Cash Prices*\n\n" + products.map((p) => `${p.id} - ${p.name}: ${rs(p.cash)}`).join("\n") + NAV_MAIN
-        : NO_PRODUCTS + NAV_MAIN
+      `📦 *${getBrand(b).name} - ${getCat(b, c).name}*\n\n` +
+        getCat(b, c).items.map((m, i) => `${i + 1}. ${m.model} - ${rs(m.price)}`).join("\n") +
+        "\n\nTafseel ke liye model ka number likhein." +
+        NAV_BOTH
     ),
   }),
-  plans: (hint) => ({
-    state: "plans",
-    text: withHint(
-      hint,
-      products.length
-        ? "🗓️ *Installment Plans*\n\n" +
-            products.map((p) => `*${p.id} - ${p.name}*\n${plansText(p)}`).join("\n\n") +
-            NAV_MAIN
-        : NO_PRODUCTS + NAV_MAIN
-    ),
-  }),
+  model: (b, c, m, hint) => {
+    const it = getItem(b, c, m);
+    const hasPlan = it.first > 0 && it.monthly > 0;
+    let t = `*${getBrand(b).name} ${it.model}*\n${getCat(b, c).name}\n\n`;
+    if (it.cash > 0) t += `💵 Cash price: ${rs(it.cash)}\n`;
+    t += `💰 12 mahine ki total price: ${rs(it.price)}\n`;
+    t += hasPlan
+      ? `🗓️ Pehli installment: ${rs(it.first)}\n🗓️ Baqi 11 mahine: ${rs(it.monthly)} har mahine`
+      : "Is model ka installment plan abhi available nahi.";
+    if (it.date) t += `\n\n📅 Rates ${it.date} ke mutabiq hain.`;
+    return { state: `model:${b}:${c}:${m}`, text: withHint(hint, t + NAV_BOTH) };
+  },
   complaint: (hint) => ({
     state: "complaint",
     text: withHint(
@@ -83,8 +99,6 @@ const screens = {
   }),
 };
 
-const BAD = "Maaf kijiye, yeh option sahi nahi.";
-
 // ---------- Google Sheet (Apps Script) se baat ----------
 async function sheetCall(payload) {
   const r = await fetch(process.env.SHEET_WEBHOOK_URL, {
@@ -96,16 +110,16 @@ async function sheetCall(payload) {
   return r.json();
 }
 
-async function loadProducts() {
+async function loadRates() {
   if (cache.ok && Date.now() - cache.at < CACHE_MS) return;
   try {
-    const d = await sheetCall({ action: "getProducts" });
-    if (Array.isArray(d.products)) {
-      products = d.products;
+    const d = await sheetCall({ action: "getRates" });
+    if (Array.isArray(d.rates)) {
+      catalog = buildCatalog(d.rates);
       cache = { at: Date.now(), ok: true };
     }
   } catch (e) {
-    console.error("loadProducts error:", e); // purani list (agar thi) istemal hoti rahegi
+    console.error("loadRates error:", e); // purani list (agar thi) istemal hoti rahegi
   }
 }
 
@@ -138,6 +152,8 @@ async function saveComplaint(data) {
 }
 
 // ---------- Routing ----------
+const isNum = (t) => /^\d+$/.test(t);
+
 async function route(text, state, from) {
   const raw = text.trim();
   const t = raw.toLowerCase();
@@ -148,14 +164,22 @@ async function route(text, state, from) {
   if (t === "m" || t === "menu") return screens.main();
   if (state === "welcome") return screens.welcome();
 
+  const p = state.split(":"); // jaise ["models","0","3"]
+  const kind = p[0];
+  const b = Number(p[1]);
+  const c = Number(p[2]);
+  const m = Number(p[3]);
+
+  // B = pichla menu
   if (t === "b") {
-    if (state.startsWith("product:")) return screens.products();
+    if (kind === "cats") return screens.brands();
+    if (kind === "models") return getBrand(b) && getBrand(b).cats.length > 1 ? screens.cats(b) : screens.brands();
+    if (kind === "model") return getCat(b, c) ? screens.models(b, c) : screens.main();
+    if (kind === "brands") return screens.main();
     return screens.main();
   }
 
-  const prod = products.find((p) => p.id.toLowerCase() === t);
-  if (prod) return screens.product(prod);
-
+  // Complaint: "C Naam, Product, Masla" (kisi bhi menu se)
   if (/^c\s+/.test(t)) {
     const parts = raw.slice(1).split(",").map((s) => s.trim());
     if (parts.length < 3 || parts.some((s) => !s)) return screens.complaint("Complaint ka format theek nahi.");
@@ -175,21 +199,37 @@ async function route(text, state, from) {
     };
   }
 
-  if (state === "main") {
-    if (t === "1") return screens.products();
-    if (t === "2") return screens.cash();
-    if (t === "3") return screens.plans();
-    if (t === "4") return screens.complaint();
+  const n = isNum(t) ? Number(t) - 1 : -1; // user ka likha number (1 se shuru) -> index
+
+  if (kind === "main") {
+    if (t === "1") return screens.brands();
+    if (t === "2") return screens.complaint();
     return screens.main(BAD);
   }
-  if (state === "products") return screens.products(BAD);
-  if (state === "cash") return screens.cash(BAD);
-  if (state === "plans") return screens.plans(BAD);
-  if (state === "complaint") return screens.complaint(BAD);
-  if (state.startsWith("product:")) {
-    const cur = products.find((p) => p.id === state.slice(8));
-    return cur ? screens.product(cur, BAD) : screens.main(BAD);
+
+  if (kind === "brands") {
+    if (getBrand(n)) return getBrand(n).cats.length === 1 ? screens.models(n, 0) : screens.cats(n);
+    return screens.brands(BAD);
   }
+
+  if (kind === "cats") {
+    if (!getBrand(b)) return screens.brands(BAD);
+    if (getCat(b, n)) return screens.models(b, n);
+    return screens.cats(b, BAD);
+  }
+
+  if (kind === "models") {
+    if (!getCat(b, c)) return screens.main(BAD);
+    if (getItem(b, c, n)) return screens.model(b, c, n);
+    return screens.models(b, c, BAD);
+  }
+
+  if (kind === "model") {
+    if (!getItem(b, c, m)) return screens.main(BAD);
+    return screens.model(b, c, m, BAD);
+  }
+
+  if (kind === "complaint") return screens.complaint(BAD);
 
   return screens.main(BAD);
 }
@@ -218,7 +258,7 @@ module.exports = async (req, res) => {
       if (msg) {
         const from = msg.from;
         const text = msg.type === "text" ? msg.text.body : "";
-        const [state] = await Promise.all([getState(from), loadProducts()]);
+        const [state] = await Promise.all([getState(from), loadRates()]);
         const screen = await route(text, state, from);
         await sendText(from, screen.text);
         await setState(from, screen.state);
