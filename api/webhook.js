@@ -47,7 +47,16 @@ const getItem = (b, c, m) => (getCat(b, c) ? getCat(b, c).items[m] : undefined);
 const screens = {
   welcome: () => ({
     state: "welcome",
-    text: `Assalam o Alaikum! 👋\n*${COMPANY}* mein khush aamdeed.\n\nMenu dekhne ke liye *M* press karein.`,
+    text:
+      "👋 Assalam-o-Alaikum! Welcome! 😊\n" +
+      `${COMPANY} mein khush aamdeed! 🌟\n` +
+      "Main aapki madad ke liye hazir hoon. Menu dekhne ke liye M press karein\n" +
+      "Thank you for connecting with us!",
+  }),
+  // Welcome ke baad M ke ilawa kuch likha jaye
+  welcomeBad: () => ({
+    state: "welcome",
+    text: `${BAD}\n\nMenu dekhne ke liye *M* press karein.`,
   }),
   main: (hint) => ({
     state: "main",
@@ -199,7 +208,7 @@ async function route(text, state, from) {
   if (state === "none") return screens.welcome();
 
   if (t === "m" || t === "menu") return screens.main();
-  if (state === "welcome") return screens.welcome();
+  if (state === "welcome") return screens.welcomeBad();
 
   const p = state.split(":"); // jaise ["models","0","3"]
   const kind = p[0];
