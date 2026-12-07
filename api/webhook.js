@@ -4,6 +4,11 @@ const SESSION_MS = 5 * 60 * 1000; // 5 minute khamoshi ke baad session khatam, d
 const CACHE_MS = 60 * 1000; // Sheet ka data 1 minute tak yaad rakha jata hai
 
 const rs = (n) => "Rs. " + Number(n).toLocaleString("en-PK");
+// Aaj ki tareekh (Pakistan time), jaise 07-Dec-2026
+const today = () =>
+  new Date()
+    .toLocaleDateString("en-GB", { timeZone: "Asia/Karachi", day: "2-digit", month: "short", year: "numeric" })
+    .replace(/ /g, "-");
 const withHint = (hint, text) => (hint ? hint + "\n\n" : "") + text;
 
 const NAV_MAIN = "\n\n⬅️ Pichle menu ke liye *B* press karein.";
@@ -89,7 +94,7 @@ const screens = {
     t += hasPlan
       ? `🗓️ Pehli installment: ${rs(it.first)}\n🗓️ Baqi 11 mahine: ${rs(it.monthly)} har mahine`
       : "Is model ka installment plan abhi available nahi.";
-    if (it.date) t += `\n\n📅 Rates ${it.date} ke mutabiq hain.`;
+    t += `\n\n📅 Rates ${today()} ke mutabiq hain.`;
     return { state: `model:${b}:${c}:${m}`, text: withHint(hint, t + NAV_BOTH) };
   },
   jobs: (hint) => ({
