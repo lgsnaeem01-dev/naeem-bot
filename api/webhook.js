@@ -22,7 +22,13 @@ let catalog = [];
 let jobs = []; // Career / jobs (Google Sheet ke "Jobs" tab se)
 let cache = { at: 0, ok: false };
 
-const isOpen = (j) => j.title && String(j.status || "").trim().toLowerCase() !== "closed";
+// Status "Close", "Closed", "CLOSED", "Band", "Filled" waghera sab band maani jati hain; khali ya "Open" khuli
+const CLOSED_WORDS = ["band", "inactive", "filled", "expired", "no"];
+const isOpen = (j) => {
+  if (!j.title) return false;
+  const st = String(j.status || "").trim().toLowerCase();
+  return !(st.startsWith("close") || CLOSED_WORDS.includes(st));
+};
 const clip = (str, n) => (str && str.length > n ? str.slice(0, n - 3) + "..." : str);
 const getJob = (i) => jobs[i];
 
